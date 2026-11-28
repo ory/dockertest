@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -21,6 +22,7 @@ func TestRunPullsWithRegistryAuthAndPlatform(t *testing.T) {
 	const missing = `{"message":"no such image"}`
 	for _, tc := range []struct {
 		name, api   string
+		platform    string // requested platform; empty means linux/amd64
 		localImage  string // inspect response body; missing means 404
 		wantInspect []string
 		wantPull    bool
@@ -34,8 +36,18 @@ func TestRunPullsWithRegistryAuthAndPlatform(t *testing.T) {
 			wantInspect: []string{""}},
 		{name: "old API same platform", api: "1.44", localImage: `{"Id":"sha256:a","Os":"linux","Architecture":"amd64"}`,
 			wantInspect: []string{""}},
+		// The arm64 baseline variant is spelled "v8" by the caller but may be empty locally.
+		{name: "old API arm64 v8 matches empty variant", api: "1.44", platform: "linux/arm64/v8",
+			localImage: `{"Id":"sha256:a","Os":"linux","Architecture":"arm64"}`, wantInspect: []string{""}},
+		{name: "old API arm64 v9 differs from empty variant", api: "1.44", platform: "linux/arm64/v9",
+			localImage: `{"Id":"sha256:a","Os":"linux","Architecture":"arm64"}`, wantPull: true,
+			wantInspect: []string{""}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			platform := tc.platform
+			if platform == "" {
+				platform = "linux/amd64"
+			}
 			stopPull := errors.New("stop after inspecting pull request")
 			stopCreate := errors.New("stop at container create")
 			var inspects []string
@@ -81,7 +93,7 @@ func TestRunPullsWithRegistryAuthAndPlatform(t *testing.T) {
 			_, err = pool.Run(t.Context(), "registry.example.com/team/app",
 				dockertest.WithTag("1"),
 				dockertest.WithRegistryAuth(auth),
-				dockertest.WithPlatform("linux/amd64"),
+				dockertest.WithPlatform(platform),
 			)
 			if want := map[bool]error{true: stopPull, false: stopCreate}[tc.wantPull]; !errors.Is(err, want) {
 				t.Fatalf("Run error = %v, want %v", err, want)
@@ -104,8 +116,8 @@ func TestRunPullsWithRegistryAuthAndPlatform(t *testing.T) {
 			if got != auth {
 				t.Fatalf("pull auth = %+v, want %+v", got, auth)
 			}
-			if !strings.Contains(pullQuery, "platform=linux%2Famd64") {
-				t.Fatalf("pull query %q has no linux/amd64 platform", pullQuery)
+			if !strings.Contains(pullQuery, "platform="+url.QueryEscape(platform)) {
+				t.Fatalf("pull query %q has no %s platform", pullQuery, platform)
 			}
 		})
 	}

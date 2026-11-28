@@ -396,7 +396,17 @@ func (p *pool) imagePresent(ctx context.Context, ref string, platform *ocispec.P
 		return true, nil
 	}
 	return img.Os == platform.OS && img.Architecture == platform.Architecture &&
-		(platform.Variant == "" || img.Variant == platform.Variant), nil
+		(platform.Variant == "" ||
+			normalizeVariant(img.Architecture, img.Variant) == normalizeVariant(platform.Architecture, platform.Variant)), nil
+}
+
+// normalizeVariant maps the arm64 baseline variant, spelled "8" or "v8", to
+// the empty variant so that equivalent spellings compare equal.
+func normalizeVariant(arch, variant string) string {
+	if arch == "arm64" && (variant == "8" || variant == "v8") {
+		return ""
+	}
+	return variant
 }
 
 // pullImage pulls a Docker image unless it is already present.
